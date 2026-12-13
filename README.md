@@ -2,7 +2,7 @@ Myrddin v0.97 Release Notes -- 12/12/26
 --------------------------------------------------------------------------------
 Myrddin is a UCI and Winboard-compliant chess engine to a reasonable degree. It supports Winboard protover 1 primarily to support the Chessmaster interface, and also protover 2.
 
-Version 0.97 plays approximately 3300 ELO (CCRL) at 1 CPU, 3375 at 4 CPU, and probably 100-200 points higher against humans. This is an improvement of approximately 40-50 points compared to version 0.96.
+Version 0.97 plays approximately 3300 ELO (CCRL) at 1 CPU, 3375 at 4 CPU, and probably 100-200 points higher against humans. This is an improvement of approximately 40 points compared to version 0.96.
 
 The following winboard commands are supported:\
 protover\
