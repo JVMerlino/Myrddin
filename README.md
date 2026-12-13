@@ -1,8 +1,8 @@
-Myrddin v0.96 Release Notes -- 6/7/26
+Myrddin v0.97 Release Notes -- 12/12/26
 --------------------------------------------------------------------------------
-Myrddin is a winboard-compliant chess engine to a reasonable degree. It supports protover 1 primarily to support the Chessmaster interface, and also protover 2.
+Myrddin is a UCI and Winboard-compliant chess engine to a reasonable degree. It supports Winboard protover 1 primarily to support the Chessmaster interface, and also protover 2.
 
-Version 0.96 plays approximately 3265 ELO (CCRL) at 1 CPU, 3335 at 4 CPU, and probably 100-200 points higher against humans. This is an improvement of approximately 60 points compared to version 0.95.
+Version 0.97 plays approximately 3300 ELO (CCRL) at 1 CPU, 3375 at 4 CPU, and probably 100-200 points higher against humans. This is an improvement of approximately 40-50 points compared to version 0.96.
 
 The following winboard commands are supported:\
 protover\
@@ -58,22 +58,29 @@ FULL DISCLOSURE: \
 Myrddin's Winboard interface was originally based on Tom Kerrigan's excellent TSCP engine, for which Tom had graciously given permission.
 
 Myrddin chess engine written by John Merlino, with lots of inspiration, assistance and patience (and perhaps some code) by:\
-–- Ron Murawski - Horizon (great amounts of assistance as I was starting out, plus hosting Myrddin's archive site)\
-–- Lars Hallerstrom - The Mad Tester!\
-–- David Carteau - Orion and Cerebrum (provided Cerebrum NN library)\
-–- Martin Sedlák - Cheng, Myracle GUI (guided me through Texel tuning)\
-–- Dann Corbit - Helped bring the first bitboard version of Myrddin to release\
-–- Bruce Moreland - Gerbil (well-documented code on his website taught me the basics)\
-–- Tom Kerrigan - TSCP (a great starting point)\
-–- Dr. Robert Hyatt - Crafty (helped us all)\
-–- Ed Schröder and Jeroen Noomen - ProDeo Opening Book\
-–- Andres Valverde - EveAnn and part of the Dirty team\
-–- Pradu Kannan - Magicmoves bitboard move generator for sliding pieces\
-–- Vladimir Medvedev - Greko (showed how strong a small, simple program could be)\
-–- The Chessmaster Team - Lots of brilliant people, but mostly Johan de Koning (The King engine), Don Laabs, James Stoddard and Dave Cobb
+-- Andres Valverde - EveAnn and part of the Dirty team (provided many improvements and speedups)\
+-- Martin Sedlak - Cheng and Myracle GUI (provided very useful advice and a magnificent GUI for testing!)\
+-- David Carteau - Orion and Cerebrum\
+-- Lars Hallerstrom - The Mad Tester!\
+-- Ron Murawski - Horizon (great amounts of assistance as I was starting out, plus hosting Myrddin's site)\
+-- Dann Corbit - Helped bring the first bitboard version of Myrddin to release\
+-- Ed Schröder and Jeroen Noomen - ProDeo Opening Book\
+-- Pradu Kannan - Magicmoves bitboard move generator for sliding pieces\
+-- Bruce Moreland - Gerbil (well-documented code on his website taught me the basics)\
+-- Tom Kerrigan - TSCP (a great starting point)\
+-- Dr. Robert Hyatt - Crafty (helped us all)\
+-- Vladimir Medvedev - Greko (showed how strong a small, simple program could be)\
+-- The Chessmaster Team - Lots of brilliant people, but mostly Johan de Koning (The King engine), Don Laabs, James Stoddard and Dave Cobb
 
 Version List
 ---------------
+Version 0.97 (12/12/26) Change List:\
+-- Significant increase in Cerebrum evaluation inference speed (thanks to Andres Valverde!)\
+-- Added UCI support (again, thanks to Andres Valverde) - Myrddin now supports both UCI and Xboard\
+-- New larger net created with over 2B positions - roughly 60% from self-play and 40% from high level Lichess games\
+-- Added countermove heuristic\
+-- Fixed a bug that could cause an illegal move about once every 2000 games (again, many thanks to Andres Valverde - and Claude - for finding it!)
+
 Version 0.96 (6/7/26) Change List:\
 -- Improved Neural Network (many thanks to Andres Valverde for his exhaustive testing of Cerebrum!)\
 -- Restored SMP support (many thanks to Martin Sedlák for his Myracle GUI and testing!)\
