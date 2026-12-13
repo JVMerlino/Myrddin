@@ -1,6 +1,6 @@
 /*
 Myrddin XBoard / WinBoard compatible chess engine written in C
-Copyright(C) 2024  John Merlino
+Copyright(C) 2026  John Merlino
 
 This program is free software : you can redistribute it and /or modify
 it under the terms of the GNU General Public License as published by
@@ -17,28 +17,26 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
 // Myrddin chess engine written by John Merlino, with lots of inspiration, assistance and patience (and perhaps some code) by:
-// Ron Murawski - Horizon (great amounts of assistance as I was starting out, plus hosting Myrddin's site)
+// Andres Valverde - EveAnn and part of the Dirty team (provided many improvements and speedups)
+// Martin Sedlak - Cheng and Myracle GUI (provided very useful advice and a magnificent GUI for testing!)
+// David Carteau - Orion and Cerebrum
 // Lars Hallerstrom - The Mad Tester!
-// David Carteau - Orion and Cerebrum (provided Cerebrum NN library)
-// Martin Sedlak - Cheng (guided me through Texel tuning)
+// Ron Murawski - Horizon (great amounts of assistance as I was starting out, plus hosting Myrddin's site)
 // Dann Corbit - Helped bring the first bitboard version of Myrddin to release
+// Ed Schröder and Jeroen Noomen - ProDeo Opening Book
+// Pradu Kannan - Magicmoves bitboard move generator for sliding pieces
 // Bruce Moreland - Gerbil (well-documented code on his website taught me the basics)
 // Tom Kerrigan - TSCP (a great starting point)
 // Dr. Robert Hyatt - Crafty (helped us all)
-// Ed Schröder and Jeroen Noomen - ProDeo Opening Book
-// Andres Valverde - EveAnn and part of the Dirty team
-// Pradu Kannan - Magicmoves bitboard move generator for sliding pieces
 // Vladimir Medvedev - Greko (showed how strong a small, simple program could be)
 // The Chessmaster Team - Lots of brilliant people, but mostly Johan de Koning (The King engine), Don Laabs, James Stoddard and Dave Cobb
 //
 // DONE -- add to release notes
-// Improved Neural Network (many thanks to Andres Valverde for his exhaustive testing of Cerebrum!)
-// Restored SMP support (many thanks to Martin Sedlak for his Myracle GUI and testing!)
-// Added Improving heuristic
-// Added SEE pruning in the main search
-// Fixed a bug in SEE calculation that could score a winning capture as equal
-// Somewhat more aggressive futility pruning
-// The "reuse" xboard feature is now supported
+// Significant increase in Cerebrum evaluation inference speed (thanks to Andres Valverde!)
+// Added UCI support (again, thanks to Andres Valverde) - Myrddin now supports both UCI and Xboard
+// New larger net created with over 2B positions - roughly 60% from self-play and 40% from high level Lichess games
+// Added countermove heuristic
+// Fixed a bug that could cause an illegal move about once every 2000 games (again, many thanks to Andres Valverde - and Claude - for finding it!)
 //
 // TODO -- in no particular order
 
@@ -63,8 +61,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 #include "gtb-probe.h"
 #endif
 
-char	szVersion[16] = "Myrddin 0.96";
-char	szInfo[32] = "6/7/26";
+char	szVersion[16] = "Myrddin 0.97";
+char	szInfo[32] = "12/1/26";
 
 CHESSMOVE	cmGameMoveList[MAX_MOVE_LIST];
 
@@ -92,12 +90,13 @@ unsigned int	nCheckNodes, nThinkNodes;
 CHESSMOVE		cmChosenMove, cmPonderMove;
 BB_BOARD		bbPonderRestore;
 ULONGLONG		nThinkStart;
-BOOL 			bPost, bStoreCommand, bInBook, bPondering, bXboard, bComputer, bExactThinkTime, bExactThinkDepth, bExactThinkNodes, bLabelling;
+BOOL 			bPost, bStoreCommand, bInBook, bPondering, bXboard, bComputer, bExactThinkTime, bExactThinkDepth, bExactThinkNodes;
+BOOL			bUCI = FALSE;
 int				nResignVal = 0, nResignMoves = 0;
 int				nEngineMode, nEngineCommand;
 PosSignature	dwInitialPosSignature;
-FILE		   *logfile, *positions, *labelled;
-char			line[512], command[512];
+FILE		   *logfile;
+char			line[16384], command[512];	// line is large enough for a UCI "position ... moves" command
 int				is_pipe = 0;
 HANDLE			input_handle = 0;
 int				nSlaveNum = -1;
@@ -236,7 +235,8 @@ void ParseIniFile(void)
             // "hashsize" -- valid values: any number between 0 and 2048, specifying requested size in MB
             // preferably a power of 2, will round DOWN if not
             v = atoi(&command[9]);
-			SetHashSize(v);
+			if (!bSlave)	// slaves get the hash size from the master's commandline
+				SetHashSize(v);
         }
 #endif
 #if USE_EGTB
@@ -321,6 +321,12 @@ void ParseCommandline(int argc, char *argv[])
 			if (bSlave)	// only do this if "slave" has been sent on the commandline first
 				nSlaveNum = atoi(&command[9]);
 		}
+		else if (strncmp(command, "hashsize=", 9) == 0)
+		{
+			// "hashsize" -- the slave must map the same hash size as the master, which may have been changed by the GUI
+			if (bSlave)	// only do this if "slave" has been sent on the commandline first
+				SetHashSize(atoi(&command[9]));
+		}
 
         n++;
     }
@@ -357,9 +363,6 @@ void InitializeInput(void)
 int IsInputAvailable(void)
 {
     DWORD	nchars;
-
-	if (bLabelling)
-		return(FALSE);
 
     if (is_pipe)
     {
@@ -523,7 +526,8 @@ void bbNewGame(BB_BOARD *bbBoard)
 
 #if USE_HASH
 //	nHashAge = 0;
-    ClearHash();
+	if (!bUCI)	// UCI sends the position before every move, so the hash is only cleared on "ucinewgame"
+	    ClearHash();
 #endif
 
 #if USE_HISTORY
@@ -589,7 +593,7 @@ void bbNewGame(BB_BOARD *bbBoard)
     bComputer = FALSE;
 
     if (bKibitz)
-        printf("tellics kibitz Hello, this is Myrddin, a fledgling chess engine that plays around 2600 ELO. Thanks for playing!\n");
+        printf("tellics kibitz Hello, this is Myrddin, a fledgling chess engine that plays around 3300 ELO. Thanks for playing!\n");
 }
 
 /*========================================================================
@@ -638,95 +642,6 @@ BOOL BoardIsMaterialDraw(BB_BOARD *board)
     return(FALSE);
 }
 
-void LabelPositionsFile(char* szFileName)
-{
-	char labelfile[FILENAME_MAX];
-	char* c;
-	float	labelscore, new_eval, final_eval;
-
-	bLabelling = TRUE;
-
-	positions = fopen(szFileName, "r");
-	strcpy(labelfile, szFileName);
-	c = strchr(labelfile, '.');
-//	printf("%s\n", c);
-	strcpy(c, "-labelled.txt");
-//	printf("labelfile = %s\n", labelfile);
-	labelled = fopen(labelfile, "w+");
-
-	char position[128], stripped[128], output[128];
-
-	int numlines = 0;
-	bPost = FALSE;
-
-	while(fgets(position, sizeof(position), positions))
-	{
-		numlines++;
-
-//		printf("position = %s", position);
-		c = strchr(position, ',');
-//		printf("c is %s\n", c);
-		*c = '\0';
-//		printf("stripped position = %s\n", position);
-		strcpy(stripped, position);
-
-		c++;
-//		printf("c = %s\n", c);
-		labelscore = atof(c);
-//		printf("position = %s, labelscore = %f\n", stripped, labelscore);
-
-//		bbNewGame(&bbBoard);
-		if (BBForsytheToBoard(stripped, &bbBoard) == -1)
-		{
-			printf("Error parsing FEN %s\nstarting new game\n", line + 9);
-			PromptForInput();
-			return;
-		}
-
-		bbBoard.inCheck = BBKingInDanger(&bbBoard, bbBoard.sidetomove);
-		dwInitialPosSignature = bbBoard.signature = GetBBSignature(&bbBoard);
-
-		nn_update_all_pieces(bbBoard.Accumulator, bbBoard.bbPieces);
-		nCompSide = bbBoard.sidetomove;
-		bExactThinkNodes = FALSE;
-		bExactThinkDepth = TRUE;
-		bExactThinkTime = FALSE;
-		nThinkDepth = 3;
-		nCheckNodes = 0xFFFF;
-		Think(1);
-		Think(2);
-		int eval = Think(3);
-		// int eval = Think(4);
-		// printf("myr eval = %d\n", eval);
-
-		// clamp eval to 32 pawns, round to nearest 100, then divide by 100
-		if (eval > 3200)
-			eval = 3200;
-		if (eval < -3200)
-			eval = -3200;
-
-		new_eval = (float)(eval / 100.0);
-//		printf("adjusted eval = %f\n", new_eval);
-				
-		new_eval = 9.0 * (2.0 / (1.0 + exp(-0.5 * new_eval)) - 1.0);
-//		printf("new_eval = %f\n", new_eval);
-		final_eval = (float)(0.5 * labelscore) + (0.5 * new_eval);
-//		printf("final_eval = %f\n", final_eval);
-
-		sprintf(output, "%s,%.4f", stripped, final_eval);
-//		printf("output = %s\n\n", output);
-		fprintf(labelled, "%s\n", output);
-
-		if ((numlines % 10000) == 0)
-			printf("numlines = %d\r", numlines);
-	}
-
-	fclose(positions);
-	fclose(labelled);
-	printf("numlines = %d, DONE!\n", numlines);
-	bLabelling = FALSE;
-}
-
 /*========================================================================
 ** NotHandled - generic error message when a command can't be handled
 ** because the engine is thinking
@@ -743,6 +658,225 @@ void	NotHandled(void)
 }
 
 /*========================================================================
+** UCIBestMove - send the chosen move (and the expected reply) to a UCI GUI
+**========================================================================
+*/
+void UCIBestMove(char *moveString, BOOL bPonderMove)
+{
+	char	ponderString[8];
+
+	printf("bestmove %s", strlwr(moveString));
+	if (bPonderMove && (evalPV.pvLength > 1))
+		printf(" ponder %s", strlwr(PVMoveToString(ponderString, &evalPV.pv[1], FALSE)));
+	printf("\n");
+}
+
+/*========================================================================
+** HandleUCICommand - handle UCI commands, returns FALSE if the command
+** should still be handled by HandleCommand
+**========================================================================
+*/
+BOOL	HandleUCICommand(void)
+{
+	char	*c;
+
+	if (!strcmp(command, "isready"))
+	{
+		printf("readyok\n");
+		return(TRUE);
+	}
+
+	if (!strcmp(command, "ucinewgame"))
+	{
+#if USE_HASH
+		ClearHash();
+#endif
+		return(TRUE);
+	}
+
+	if (!strcmp(command, "setoption"))
+	{
+		char	szName[64] = {0};
+		int		nValue = 0;
+
+		// translate the options into the equivalent xboard commands
+		sscanf(line, "setoption name %63s", szName);
+		c = strstr(line, " value ");
+		if (c)
+			nValue = atoi(c + 7);
+
+		if (!stricmp(szName, "Hash"))
+		{
+			sprintf(line, "memory %d", nValue);
+			strcpy(command, "memory");
+			HandleCommand();
+#if USE_SMP
+			nValue = nCPUs;	// the slaves must be restarted to attach to the new hash
+#endif
+		}
+
+		if (!stricmp(szName, "Hash") || !stricmp(szName, "Threads"))
+		{
+#if USE_SMP
+			sprintf(line, "cores %d", nValue);
+			strcpy(command, "cores");
+			HandleCommand();
+#endif
+		}
+
+		return(TRUE);	// "Ponder" needs nothing, the GUI controls pondering
+	}
+
+	if (!strcmp(command, "position"))
+	{
+		static char	szLine[sizeof(line)];
+		char		szFEN[256] = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+		char		*moves;
+		int			n;
+
+		strcpy(szLine, line);
+		moves = strstr(szLine, " moves ");
+		if (moves)
+		{
+			*moves = '\0';
+			moves += 7;
+		}
+
+		c = strstr(szLine, "fen ");
+		if (c)
+		{
+			strncpy(szFEN, c + 4, sizeof(szFEN) - 1);
+			c = strrchr(szFEN, '\n');
+			if (c)
+				*c = '\0';
+		}
+
+		// set up the board with the existing setboard command
+		sprintf(line, "setboard %s", szFEN);
+		strcpy(command, "setboard");
+		HandleCommand();
+
+		while (moves && (sscanf(moves, "%s%n", command, &n) == 1))
+		{
+			CHESSMOVE	cmTempMoveList[MAX_LEGAL_MOVES];
+			char		moveString[8];
+			WORD		nNumMoves;
+			int			x;
+
+			moves += n;
+			BBGenerateAllMoves(&bbBoard, cmTempMoveList, &nNumMoves, FALSE);
+			for (x = 0; x < nNumMoves; x++)
+			{
+				MoveToString(moveString, &cmTempMoveList[x], FALSE);
+				if (!stricmp(moveString, command))
+				{
+					BBMakeMove(&cmTempMoveList[x], &bbBoard, TRUE);
+					cmTempMoveList[x].dwSignature = bbBoard.signature;
+					cmGameMoveList[nGameMove++] = cmTempMoveList[x];
+					break;
+				}
+			}
+		}
+
+#if USE_SMP
+		// send the slaves the final position at once, as they can't buffer the whole move list
+		if (nGameMove)
+		{
+			sprintf(line, "setboard %s", BBBoardToForsythe(&bbBoard, 0, szFEN));
+			SendSlavesString(line);
+		}
+#endif
+		nCompSide = NO_SIDE;
+		return(TRUE);
+	}
+
+	if (!strcmp(command, "go"))
+	{
+		int	nTime = -1, nInc = 0, nMovesToGo = 0, nMoveTime = 0, nDivisor;
+
+		if (nEngineMode != ENGINE_IDLE)
+			return(TRUE);
+
+		bExactThinkTime = bExactThinkDepth = bExactThinkNodes = FALSE;
+		nFischerInc = 0;
+		nCheckNodes = 0x7FFF;
+
+		if ((c = strstr(line, (bbBoard.sidetomove == WHITE) ? "wtime " : "btime ")))
+			nTime = atoi(c + 6);
+		if ((c = strstr(line, (bbBoard.sidetomove == WHITE) ? "winc " : "binc ")))
+			nInc = atoi(c + 5);
+		if ((c = strstr(line, "movestogo ")))
+			nMovesToGo = atoi(c + 10);
+		if ((c = strstr(line, "movetime ")))
+			nMoveTime = atoi(c + 9);
+
+		if ((c = strstr(line, "depth ")))
+		{
+			nThinkDepth = atoi(c + 6);
+			bExactThinkDepth = TRUE;
+		}
+		else if ((c = strstr(line, "nodes ")))
+		{
+			nThinkNodes = atoi(c + 6);
+			bExactThinkNodes = TRUE;
+			nCheckNodes = 0x3FF;
+		}
+		else if (nMoveTime > 0)
+		{
+			nThinkTime = nMoveTime;
+			nClockRemaining = nMoveTime * 2;	// the search never uses more than half of the clock
+		}
+		else if (nTime >= 0)
+		{
+			// same time management as the xboard "level" and "time" commands
+			nDivisor = CLOCK_TO_USE;
+			nClockRemaining = max(nTime - TIME_BANK, 0);
+			if (nClockRemaining <= PANIC_THRESHHOLD)
+				nDivisor = PANIC_CLOCK_TO_USE;
+			nFischerInc = nInc * 9 / 10;
+
+			if (nFischerInc > 0)
+				nThinkTime = (nClockRemaining / nDivisor) + nFischerInc;
+			else if (nMovesToGo > 0)
+				nThinkTime = nClockRemaining / nMovesToGo;
+			else
+				nThinkTime = (nClockRemaining / nDivisor);
+
+			if (nThinkTime / 1000 >= 60)
+				nCheckNodes = 0xFFFF;
+			else if (nThinkTime / 1000 >= 2)
+				nCheckNodes = 0x7FFF;
+			else
+				nCheckNodes = 0x3FFF;
+		}
+		else
+			nEngineCommand = PONDER;	// "go infinite" -- search until "stop"
+
+		if (strstr(line, " ponder") || strstr(line, "infinite"))
+			nEngineCommand = PONDER;	// search like pondering until "ponderhit" or "stop"
+
+		nCompSide = bbBoard.sidetomove;
+		return(TRUE);
+	}
+
+	if (!strcmp(command, "ponderhit") || !strcmp(command, "stop"))
+	{
+		if (nEngineMode == ENGINE_PONDERING)
+		{
+			nPonderTime = (unsigned int)(GetTickCount64() - nThinkStart);
+			nEngineMode = ENGINE_THINKING;
+		}
+
+		if (!strcmp(command, "stop") && (nEngineMode == ENGINE_THINKING))
+			nEngineCommand = END_THINKING;	// move now
+
+		return(TRUE);
+	}
+
+	return(FALSE);
+}
+
+/*========================================================================
 ** HandleCommand - parse and handle input commands
 **========================================================================
 */
@@ -752,7 +886,27 @@ void	HandleCommand(void)
 		return;
 
     if (bLog)
-        fprintf(logfile, "Handling Command %s\n", command);
+		fprintf(logfile, "Handling Command %s\n", command);
+
+	if (!strcmp(command, "uci"))
+	{
+		bUCI = bXboard = TRUE;
+		printf("\nid name %s\n", szVersion);	// newline ends the "> " prompt printed at startup
+		printf("id author John Merlino\n");
+#if USE_HASH
+		printf("option name Hash type spin default %d min 1 max 4096\n", (int)(dwHashSize >> 15));
+#endif
+#if USE_SMP
+		printf("option name Threads type spin default %d min 1 max %d\n", nCPUs, MAX_CPUS);
+#endif
+		printf("option name Ponder type check default false\n");
+		printf("uciok\n");
+		fflush(stdout);
+		return;
+	}
+
+	if (bUCI && HandleUCICommand())
+		return;
 
     if (!strcmp(command, "protover"))
     {
@@ -1042,6 +1196,7 @@ void	HandleCommand(void)
 		}
 
 		printf("Total Time = %.2f seconds\n", (float)((GetTickCount64() - alltime)) / 1000);
+		bbNewGame(&bbBoard);
 		PromptForInput();
 		return;
 	}
@@ -1140,17 +1295,6 @@ void	HandleCommand(void)
 		return;
 	}
 #endif
-
-	if (!strcmp(command, "label"))
-	{
-		char	szFileName[FILENAME_MAX];
-
-		sscanf(line, "label %s", szFileName);
-		LabelPositionsFile(szFileName);
-
-		PromptForInput();
-		return;
-	}
 
 	if (!strcmp(command, "quit"))
     {
@@ -1707,6 +1851,7 @@ void	HandleCommand(void)
 			return;
 #endif
         bComputer = TRUE;
+		bKibitz = TRUE;
         PromptForInput();
 
         if (bLog)
@@ -1914,6 +2059,42 @@ void PrintPV(int nPVEval, int nSideToMove, char comment, BOOL bPrintKibitz)
 	}
 #endif
 
+	if (bUCI)
+	{
+		ULONGLONG	nTime = GetTickCount64() - nThinkStart;
+
+		if (abs(nPVEval) >= CHECKMATE - 1024)
+			sprintf(buf, "info depth %d score mate %d", nDepth, (nPVEval < 0 ? -1 : 1) * ((CHECKMATE - abs(nPVEval) + 1) / 2));
+		else
+			sprintf(buf, "info depth %d score cp %d", nDepth, nPVEval);
+
+		if (comment)
+			strcat(buf, (comment == '!') ? " lowerbound" : " upperbound");
+
+		sprintf(buf + strlen(buf), " time %llu nodes %llu", nTime, nNodes);
+		if (nTime > 0)
+			sprintf(buf + strlen(buf), " nps %llu", nNodes * 1000 / nTime);
+		strcat(buf, " pv");
+
+		for (n = 0; n < evalPV.pvLength; n++)
+		{
+			if (nPVEval + n >= CHECKMATE)
+				break;
+
+			strcat(buf, " ");
+			strcat(buf, PVMoveToString(moveString, &evalPV.pv[n], FALSE));
+			if (comment)
+				break;
+		}
+
+		if (bPost)
+			printf("%s\n", strlwr(buf));
+		if (bLog)
+			fprintf(logfile, "%s\n", buf);
+		fflush(stdout);
+		return;
+	}
+
     sprintf(buf, "%2d %6d %6I64u %12llu ", nDepth, nPVEval, (GetTickCount64()-nThinkStart) / 10, nNodes);
 
     if (nEngineMode == ENGINE_PONDERING)
@@ -2003,7 +2184,7 @@ void StartProcesses(int nCPUs)
 			si.cb = sizeof(si);
 			ZeroMemory(&pi[n], sizeof(pi[n]));
 
-			sprintf(commandline, "\"%s\" slave sharedmem=%s sharedhash=%s numslave=%d", szProgName, szSharedMemName, szSharedHashName, n);
+			sprintf(commandline, "\"%s\" slave sharedmem=%s sharedhash=%s numslave=%d hashsize=%d", szProgName, szSharedMemName, szSharedHashName, n, (int)(dwHashSize >> 15));
 #if DEBUG_SMP
 			printf("Launching slave process %d with '%s'\n", n, commandline);
 #endif
@@ -2126,7 +2307,7 @@ int main(void)
 		printf("# Copyright 2026 - John Merlino #\n");
 		printf("# All Rights Reserved           #\n");
 		printf("#-------------------------------#\n\n");
-		printf("feature done=0\n");	// just in case -- this shouldn't be harmful according to Tim Mann
+//		printf("feature done=0\n");	// just in case -- this shouldn't be harmful according to Tim Mann
 	}
 
 #if USE_HASH
@@ -2174,7 +2355,6 @@ int main(void)
     bbNewGame(&bbBoard);
 
     bStoreCommand = FALSE;
-	bLabelling = FALSE;
     nEngineMode = ENGINE_IDLE;
     nEngineCommand = NO_COMMAND;
     nCompSide = NO_SIDE;
@@ -2263,8 +2443,11 @@ int main(void)
                     {
 						cmChosenMove = cmTempMoveList[n];
 
-                        MoveToString(moveString, &cmChosenMove, TRUE);
-                        printf("\n%s\n", moveString);
+                        MoveToString(moveString, &cmChosenMove, !bUCI);
+                        if (bUCI)
+                            UCIBestMove(moveString, FALSE);
+                        else
+                            printf("\n%s\n", moveString);
 #if USE_SMP
 						if (!bSlave)
 						{
@@ -2354,7 +2537,7 @@ int main(void)
 
                     if ((evalPV.pvLength == 0) && (prevDepthPV.pvLength == 0))	// no legal moves!
                     {
-                        if (nEngineMode == ENGINE_PONDERING)
+                        if ((nEngineMode == ENGINE_PONDERING) && !bUCI)
                         {
                             // back out the pondering move
                             if (bLog)
@@ -2460,9 +2643,12 @@ int main(void)
                         nPrevPVEval = nEval;
                     }
 
-                    MoveToString(moveString, &cmChosenMove, TRUE);
+                    MoveToString(moveString, &cmChosenMove, !bUCI);
 
-                    printf("\n%s\n", moveString);
+                    if (bUCI)
+                        UCIBestMove(moveString, TRUE);
+                    else
+                        printf("\n%s\n", moveString);
 #if USE_SMP
 					if (!bSlave)
 					{
@@ -2483,8 +2669,10 @@ int main(void)
 					cmChosenMove.dwSignature = bbBoard.signature;
                     cmGameMoveList[nGameMove++] = cmChosenMove;
 
-                    // checkmate?
-                    if (nEval == (CHECKMATE - 1))
+                    // checkmate? (UCI GUIs detect the game result themselves)
+                    if (bUCI)
+                        ;
+                    else if (nEval == (CHECKMATE - 1))
                     {
                         if (bLog)
                             fprintf(logfile, "%s {Checkmate}\n", (nCompSide == WHITE) ? "1-0" : "0-1");
@@ -2515,7 +2703,7 @@ int main(void)
                     }
 
 					// check for resign
-					if (nResignVal >= ROOK_VAL) // don't let a user set the resign val below the value of a rook
+					if ((nResignVal >= ROOK_VAL) && !bUCI) // don't let a user set the resign val below the value of a rook
 					{
 						if (nEval <= -nResignVal)
 						{
@@ -2541,7 +2729,9 @@ int main(void)
                         (nEngineCommand != ENGINE_PONDERING))
                 {
                     // no legal moves, game over (stalemate or checkmate)
-                    if (BBKingInDanger(&bbBoard, nCompSide))
+                    if (bUCI)
+                        printf("bestmove 0000\n");
+                    else if (BBKingInDanger(&bbBoard, nCompSide))
                         printf("I lost\n");
                     else
                         printf("1/2-1/2 {Stalemate}\n");

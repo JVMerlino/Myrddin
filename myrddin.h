@@ -58,6 +58,7 @@ along with this program.If not, see < https://www.gnu.org/licenses/>.
 #define USE_HISTORY			TRUE
 #define USE_KILLERS			TRUE
 #define MAX_KILLERS			2
+#define USE_COUNTER_MOVE	TRUE
 
 #define USE_NULL_MOVE		TRUE
 

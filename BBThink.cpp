@@ -73,7 +73,9 @@ PERFT_TEST	perft_tests[NUM_PERFT_TESTS] =
 
 #if USE_KILLERS
 static KILLER		cmKillers[MAX_DEPTH + 2][MAX_KILLERS];
+#if USE_COUNTER_MOVE
 CHESSMOVE	counterMove[64][64];
+#endif
 #endif
 
 #if USE_HISTORY
@@ -341,12 +343,17 @@ static inline void ScoreMoves(CHESSMOVE* MoveList, int nNumMoves, int nSideToMov
 #endif
 
 #if USE_KILLERS
-		CHESSMOVE prevMove = cmEvalGameMoveList[nEvalMove - 1];
-		if ((cmMove.tsquare == counterMove[prevMove.fsquare][prevMove.tsquare].tsquare) &&
-			(cmMove.fsquare == counterMove[prevMove.fsquare][prevMove.tsquare].fsquare))
+#if USE_COUNTER_MOVE
+		if (nEvalMove > 0)
 		{
-			cmMove.nScore += COUNTER_MOVE_BONUS;
+			CHESSMOVE prevMove = cmEvalGameMoveList[nEvalMove - 1];
+			if ((cmMove.tsquare == counterMove[prevMove.fsquare][prevMove.tsquare].tsquare) &&
+				(cmMove.fsquare == counterMove[prevMove.fsquare][prevMove.tsquare].fsquare))
+			{
+				cmMove.nScore += COUNTER_MOVE_BONUS;
+			}
 		}
+#endif
 
 		if (cmMove.nScore >= KILLER_1_SORT_VAL)
 			continue;
@@ -880,7 +887,7 @@ static int BBQuiesce(int nAlpha, int nBeta, PV* pvLine)
 				pvLine->pv[0].fsquare = cmMove.fsquare;
 				pvLine->pv[0].tsquare = cmMove.tsquare;
 				pvLine->pv[0].moveflag = cmMove.moveflag;
-				memcpy(&pvLine->pv[1], pv.pv, pv.pvLength * sizeof(CHESSMOVE));
+				memcpy(&pvLine->pv[1], pv.pv, pv.pvLength * sizeof(PVMOVE));
 				pvLine->pvLength = pv.pvLength + 1;
 			}
 
@@ -1134,22 +1141,22 @@ static int BBAlphaBeta(int nDepth, int nAlpha, int nBeta, PV* pvLine, BOOL bNull
 #if USE_FUTILITY_PRUNING
 	if (!bPVNode && !bInCheck)
 	{
-		if ((nDepth <= 7) && (abs(nBeta) < MATE_THREAT))
+		if ((nDepth <= 7) /* && (abs(nAlpha) < MATE_THREAT) */)
 		{
-			if (nStaticEval == -MAX_WINDOW);
+			if (nStaticEval == -MAX_WINDOW)
 				nStaticEval = BBEvaluate(&bbEvalBoard, -MAX_WINDOW, MAX_WINDOW);
 
 			int nRFPMargin = 75 * nDepth;
 #if USE_IMPROVING
 			if (bImproving)
-				nRFPMargin += 40;
+				nRFPMargin -= 40;
 #endif
 
 			if ((nStaticEval - nRFPMargin) >= nBeta)
 				return(nBeta);
 		}
 
-		if (nDepth <= 3)
+		if ((nDepth <= 3) /* && (abs(nAlpha) < MATE_THREAT) */)
 		{
 			int nMargin = 200 + (125 * (nDepth - 1));
 #if USE_IMPROVING
@@ -1194,6 +1201,7 @@ static int BBAlphaBeta(int nDepth, int nAlpha, int nBeta, PV* pvLine, BOOL bNull
 #if 0 // FULL_LOG
 		fprintf(logfile, "Doing Null Move\n");
 #endif
+		ZeroMemory(&cmNull, sizeof(CHESSMOVE));
 		cmNull.moveflag = MOVE_NULL;
 
 		BBMakeNullMove(&cmNull, &bbEvalBoard);
@@ -1412,7 +1420,7 @@ static int BBAlphaBeta(int nDepth, int nAlpha, int nBeta, PV* pvLine, BOOL bNull
 		{
 			nSee = BBSEEMove(&cmMove, bbEvalBoard.sidetomove);
 #if USE_SEE_PRUNING
-			if ((n > 0) && (nDepth <= 7) && !bPVNode && (nEvalPly > 1) && (nSee < (-PAWN_VAL * nDepth)))
+			if ((n > 0) && (nDepth <= 7) && !bPVNode && !bInCheck && (nEvalPly > 1) && (nSee < (-PAWN_VAL * nDepth)))
 				continue;
 #endif
 		}
@@ -1572,9 +1580,14 @@ static int BBAlphaBeta(int nDepth, int nAlpha, int nBeta, PV* pvLine, BOOL bNull
 #if USE_KILLERS
 				if ((cmBestMove.moveflag & (MOVE_CAPTURE | MOVE_PROMOTED)) == 0)
 				{
-					CHESSMOVE prevMove = cmEvalGameMoveList[nEvalMove - 1];
+#if USE_COUNTER_MOVE
+					if (nEvalMove > 0)
+					{
+						CHESSMOVE prevMove = cmEvalGameMoveList[nEvalMove - 1];
+						counterMove[prevMove.fsquare][prevMove.tsquare] = cmBestMove;
+					}
+#endif
 					UpdateKiller(nEvalPly, &cmBestMove, nEval);	// update killers only for non-capture and non-promotion moves
-					counterMove[prevMove.fsquare][prevMove.tsquare] = cmBestMove;
 				}
 #endif
 

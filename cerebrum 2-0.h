@@ -47,14 +47,14 @@
 //#define NN_DEBUG
 
 // name of the default neural network file
-#define NN_FILE "Myrddin096.nn"
+#define NN_FILE "Myrddin097.nn"
 // #define NN_FILE "caligula.nn-1024"
 
 #define None -1
 
 // network architecture
 #define NN_SIZE_L0 768
-#define NN_SIZE_L1 1024
+#define NN_SIZE_L1 1536
 #define NN_SIZE_L2 32
 #define NN_SIZE_L3 1
 #define NN_SIZE_L4 None

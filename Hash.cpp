@@ -28,7 +28,7 @@ along with this program.If not, see < https://www.gnu.org/licenses/>.
 #define LOG_HASH		FALSE
 #define USE_INTERLOCKED FALSE
 
-#if 0
+#if !ALWAYS_REPLACE
 // Current root search age -- increment once per root search via BumpHashAge().
 // BYTE subtraction wraps mod 256, so rollover is handled correctly.
 static BYTE s_nHashAge = 0;
